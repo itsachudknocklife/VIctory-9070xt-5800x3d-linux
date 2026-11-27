@@ -26,6 +26,7 @@ mod console_insn;
 #[cfg(windows)]
 mod code_patch;
 #[cfg(windows)]
+pub mod constant_ring;
 mod crash;
 #[cfg(windows)]
 pub mod descriptor_sites;
