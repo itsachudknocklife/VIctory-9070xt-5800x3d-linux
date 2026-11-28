@@ -39,6 +39,17 @@ pub(crate) fn on() -> bool {
     crate::watch::port_journal()
 }
 
+/// Whether the rounds of the heaps' records are asked for at the title's
+/// submit (this module's first part): with the switch, or by itself with
+/// `VICTORY_ROUND_AT_SUBMIT=1` (off unless asked for). The lane waited 10 ms
+/// a frame for rounds begun only when it prepared (house scene, 2026-11-28);
+/// the journal's shared lock, the switch's other part, is not needed for
+/// that, and the two were only ever tried together.
+pub(crate) fn rounds_on() -> bool {
+    static ALONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    on() || *ALONE.get_or_init(|| std::env::var("VICTORY_ROUND_AT_SUBMIT").is_ok_and(|v| v.trim() == "1"))
+}
+
 // ---------------------------------------------------------------------------
 // The heaps' records: rounds asked for at the title's submit.
 
@@ -85,7 +96,7 @@ pub(crate) fn prep_wrote() {
 /// The round the submission about to be prepared needs ([`mark`], at least
 /// [`PREP_FLOOR`]); 0 if none is known (or the switch is off).
 pub(crate) fn needed() -> u64 {
-    if !on() {
+    if !rounds_on() {
         return 0;
     }
     match mark() {

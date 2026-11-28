@@ -513,18 +513,18 @@ impl Work for Job {
     }
 
     fn mark_now() -> u64 {
-        if crate::port_journal::on() { crate::descriptor::round_after_now() } else { 0 }
+        if crate::port_journal::rounds_on() { crate::descriptor::round_after_now() } else { 0 }
     }
 
     fn mark_later() -> u64 {
         // (Asked for now: the round runs while the lane does what is before
         // the part behind the wait.)
-        if crate::port_journal::on() { crate::descriptor::round_after_now() } else { 0 }
+        if crate::port_journal::rounds_on() { crate::descriptor::round_after_now() } else { 0 }
     }
 
     fn raises(&self) -> bool {
         // (Without the switch no mark is taken: the memory is not read.)
-        if !crate::port_journal::on() {
+        if !crate::port_journal::rounds_on() {
             return true;
         }
         match self {

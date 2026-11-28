@@ -84,5 +84,7 @@ codegen-units = 1
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"
-lto = false
+# Thin LTO as the release build has it: the list threads' small helpers
+# across crates are inlined (zocram4cc/victory-linux-perf e352af4a).
+lto = "thin"
 codegen-units = 16

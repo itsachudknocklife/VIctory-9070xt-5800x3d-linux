@@ -1114,6 +1114,13 @@ fn micros(t: windows_sys::Win32::Foundation::FILETIME) -> u64 {
 
 /// This thread's processor time so far (user, kernel), in microseconds.
 fn thread_times() -> (u64, u64) {
+    // Only when asked for (`VICTORY_THREAD_TIMES=1`): under Wine the call
+    // goes to the server, twice a submission on the submitting thread, 5 %
+    // of that thread's samples (2026-11-28).
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("VICTORY_THREAD_TIMES").is_ok_and(|v| v.trim() == "1")) {
+        return (0, 0);
+    }
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
     let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
