@@ -17,17 +17,23 @@ Tested on one machine:
 
 | Part | Setup |
 |---|---|
-| CPU | AMD Ryzen 9 5950X (16 cores, 32 threads) |
+| CPU | AMD Ryzen 7 5800X3D (8 cores, 16 threads) |
 | GPU | AMD Radeon RX 9070 XT, 16 GB (GFX1201) |
-| RAM | 32 GB, plus swap |
-| OS | Fedora 44, kernel 7.3.6, KDE Plasma on Wayland |
-| Driver | Mesa 26.2.8 RADV |
+| RAM | 32 GB, plus 16 GB swap |
+| OS | Bazzite (Fedora 44), kernel 7.2.7, KDE Plasma on Wayland |
+| Driver | Mesa 26.2.2 RADV |
 | Wine | Proton Experimental `experimental-11.0-20261112` with the view-tree wineserver and [`patches/wine`](patches/README.md), in gamescope |
 | Direct3D 12 | vkd3d-proton's `d3d12core.dll` with dxil-spirv `b540c8a2` and [`patches/vkd3d-proton`](patches/README.md) |
 | Upscaler | PC FSR 4.1.2: 1920x1080 inside, 3840x2160 out |
 
+The two rows of ~9,300 draws were measured on this machine; the other rows are from the
+machine used before (Ryzen 9 5950X, 16 cores) and are due to be measured again here. On 8 cores the
+CPU sets the frame: the layer's own threads and the title's fill every core.
+
 | Scene | Frame time |
 |---|---|
+| The same scene (~9,300 draws) before the ports of 2026-11-28 | 68-72 ms (14 fps) |
+| The same scene with `run-fast.sh` (Series S, 1920x1080 out, release build) | 55-58 ms (17-18 fps) |
 | Standing in the house (~7,100 draws) | 52-54 ms (19 fps) |
 | Walking in the house, camera turning (3,000-8,500 draws) | 48-66 ms (15-21 fps) |
 | Driving (~4,600-6,800 draws) | 63-79 ms (13-16 fps) |
