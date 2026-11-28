@@ -37,6 +37,17 @@ mod wc;
 mod census;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
+
+/// Release builds with the `mimalloc` feature: the Rust side allocates
+/// through mimalloc (per-thread caches) instead of the process heap, which
+/// it shares with the title and the drivers and which under Wine is Wine's
+/// own (after upstream VIctory, as carried by aszterrr/VIctory-NVIDIA-Azter
+/// 2653166: 24.7 -> 26.9 fps measured on an RTX 4090). Diagnostics builds
+/// count every block through `copystat`'s allocator, which then uses
+/// mimalloc too.
+#[cfg(all(feature = "mimalloc", not(all(windows, feature = "diagnostics"))))]
+#[global_allocator]
+static MIMALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod faultbook;
 #[cfg(windows)]
