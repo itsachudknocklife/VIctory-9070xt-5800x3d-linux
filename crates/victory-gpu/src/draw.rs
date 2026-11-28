@@ -624,6 +624,9 @@ pub(crate) struct State {
     /// The dynamic slots the list holds: title heap, first, count; given
     /// back when the list has run, is reset or released.
     dynamic: Vec<(usize, u32, u32)>,
+    /// The rest of the last slab of dynamic slots taken for this list:
+    /// (title heap, next slot, slots left) ([`alloc_dynamic`]).
+    dynamic_slab: Option<(usize, u32, u32)>,
     /// Root SRVs bound as one-view tables in this list: (title heap, title
     /// address; 0 for none) -> dynamic slot, and the host copy the slot
     /// shows: later draws of the list bring that one up to date, whatever
@@ -640,9 +643,8 @@ pub(crate) struct State {
 
 impl Drop for State {
     fn drop(&mut self) {
-        for &(heap, first, n) in &self.dynamic {
-            crate::descriptor::release_dynamic(heap, first, n);
-        }
+        self.dynamic_slab = None;
+        crate::descriptor::release_dynamic_batch(&self.dynamic);
     }
 }
 
@@ -662,9 +664,9 @@ impl State {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!("a list ran again after its descriptor tables were given back"));
         }
-        for (heap, first, n) in self.dynamic.drain(..) {
-            crate::descriptor::release_dynamic(heap, first, n);
-        }
+        self.dynamic_slab = None;
+        crate::descriptor::release_dynamic_batch(&self.dynamic);
+        self.dynamic.clear();
         self.fresh_tables.clear();
         self.recording = 0;
         self.root_srv_slots.clear();
@@ -2107,10 +2109,9 @@ impl State {
             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
             None => {
                 let shadow = address.and_then(|a| find(a).map(|s| (a, s)));
-                let Some(index) = host.dynamic(1) else {
+                let Some(index) = alloc_dynamic(&mut self.dynamic, &mut self.dynamic_slab, key.0, host, 1) else {
                     return false;
                 };
-                self.dynamic.push((key.0, index, 1));
                 if let Some((a, s)) = &shadow {
                     // SAFETY: a live buffer.
                     let base = unsafe { s.buffer.GetGPUVirtualAddress() };
@@ -2178,10 +2179,9 @@ impl State {
             Some((index, shadow)) => (*index, address.zip(shadow.clone())),
             None => {
                 let shadow = address.and_then(|a| crate::shadow::find(a, 1).map(|s| (a, s)));
-                let Some(index) = host.dynamic(1) else {
+                let Some(index) = alloc_dynamic(&mut self.dynamic, &mut self.dynamic_slab, key.0, host, 1) else {
                     return false;
                 };
-                self.dynamic.push((key.0, index, 1));
                 self.root_srv_slots
                     .insert(key, (index, shadow.as_ref().map(|(_, s)| s.clone())));
                 match &shadow {
@@ -3882,15 +3882,13 @@ impl State {
                 made.push((slot, first * 32));
                 continue;
             }
-            let Some(first) = host.dynamic(n) else {
+            let Some(first) = alloc_dynamic(&mut self.dynamic, &mut self.dynamic_slab, std::ptr::from_ref(heap) as usize, host, n) else {
                 // No room: the draw must not run with the title's own
                 // offsets (slots never made for it); `bind` drops it.
                 made.push((slot, u32::MAX));
                 continue;
             };
             self.fresh_tables.insert(key, FreshTable { first, epoch: 0, ready: Vec::new() });
-            self.dynamic
-                .push((std::ptr::from_ref(heap) as usize, first, n));
             // The title's own slots of this table: what the draw reads of
             // them it brings up to date here, in the dynamic slots.
             let title_first = heap.index(table).filter(|first| first + n <= host.count());
@@ -5422,4 +5420,42 @@ mod in_place_run_tests {
         assert_eq!(run_most(Some("32")), Some(32));
         assert_eq!(run_most(Some(" 2 ")), Some(2));
     }
+}
+
+/// Slabs of dynamic slots a list takes at once (MTrv0/VIctory-AMD-UM#1,
+/// Zelbrad): a table is cut from the list's last slab instead of each
+/// taking its own under the heap's lock. All go back when the list's
+/// submission has run, as before.
+const DYNAMIC_SLAB: u32 = 128;
+
+/// `n` dynamic slots of `host` (the host heap of the title heap at `heap`)
+/// for a list: from its slab `slab` if there is room, else from a new slab
+/// (or alone, if `n` is more than a slab), recorded in `taken` to be given
+/// back.
+fn alloc_dynamic(
+    taken: &mut Vec<(usize, u32, u32)>,
+    slab: &mut Option<(usize, u32, u32)>,
+    heap: usize,
+    host: &crate::descriptor::host::HostHeap,
+    n: u32,
+) -> Option<u32> {
+    if let Some((h, next, left)) = slab
+        && *h == heap
+        && *left >= n
+    {
+        let first = *next;
+        *next += n;
+        *left -= n;
+        return Some(first);
+    }
+    if n <= DYNAMIC_SLAB
+        && let Some(base) = host.dynamic(DYNAMIC_SLAB)
+    {
+        taken.push((heap, base, DYNAMIC_SLAB));
+        *slab = Some((heap, base + n, DYNAMIC_SLAB - n));
+        return Some(base);
+    }
+    let first = host.dynamic(n)?;
+    taken.push((heap, first, n));
+    Some(first)
 }

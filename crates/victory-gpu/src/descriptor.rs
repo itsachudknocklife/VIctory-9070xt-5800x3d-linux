@@ -869,6 +869,29 @@ pub(crate) fn release_dynamic(heap: usize, first: u32, n: u32) {
     }
 }
 
+/// Gives back a list's dynamic slots (title heap, first, count), each
+/// heap's under one lock (MTrv0/VIctory-AMD-UM#1).
+#[cfg(windows)]
+pub(crate) fn release_dynamic_batch(items: &[(usize, u32, u32)]) {
+    if items.is_empty() {
+        return;
+    }
+    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+    let mut done: Vec<usize> = Vec::new();
+    for &(heap, _, _) in items {
+        if done.contains(&heap) {
+            continue;
+        }
+        done.push(heap);
+        if heaps.iter().any(|&(_, _, h)| h == heap)
+            // SAFETY: registered heaps are live (removed when dropped).
+            && let Some(Some(host)) = unsafe { &*(heap as *const Heap) }.host.get()
+        {
+            host.release_batch(items.iter().filter(|i| i.0 == heap).map(|&(_, first, n)| (first, n)));
+        }
+    }
+}
+
 /// Runs `f` with the host heap of the title's largest view heap, if there is
 /// one (nothing is waited for).
 #[cfg(windows)]
