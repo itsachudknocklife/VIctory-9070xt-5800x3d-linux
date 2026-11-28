@@ -4050,7 +4050,8 @@ impl State {
             };
             self.fresh_tables.insert(key, FreshTable { first, epoch: 0, ready: Vec::new() });
             self.table_counts[0] += 1;
-            if crate::descriptor::host::list_holds() {
+            let holds = crate::descriptor::host::list_holds();
+            if holds {
                 self.nulled.push((std::ptr::from_ref(heap) as usize, first, n));
             }
             // The title's own slots of this table: what the draw reads of
