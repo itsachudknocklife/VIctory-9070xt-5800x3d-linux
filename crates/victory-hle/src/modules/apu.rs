@@ -335,8 +335,24 @@ fn process(decoder: &mut OpusDecoder, options: u32, command: &Process, result: &
     }
     // SAFETY: the title's packet in its connection memory.
     let packet = unsafe { std::slice::from_raw_parts(input, input_length as usize) };
-    let mut pcm = vec![0f32; MAX_FRAMES * channels];
-    let decoded = match decoder.decode(packet, MAX_FRAMES, &mut pcm) {
+    // The thread's own buffer, kept: a fresh one of 46 KB, zeroed, for every
+    // packet was an eighth of the audio thread's time (only what the
+    // decoder says it wrote is read).
+    thread_local! {
+        static PCM: std::cell::Cell<Vec<f32>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+    struct Lent(Vec<f32>);
+    impl Drop for Lent {
+        fn drop(&mut self) {
+            PCM.set(std::mem::take(&mut self.0));
+        }
+    }
+    let mut lent = Lent(PCM.take());
+    if lent.0.len() < MAX_FRAMES * channels {
+        lent.0.resize(MAX_FRAMES * channels, 0.0);
+    }
+    let pcm = &mut lent.0[..MAX_FRAMES * channels];
+    let decoded = match decoder.decode(packet, MAX_FRAMES, pcm) {
         Ok(n) => n,
         Err(_) => {
             result.error = BAD_PACKET;
