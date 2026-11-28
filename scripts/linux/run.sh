@@ -11,6 +11,7 @@
 #                  (Wine bug 60868): with the stock one, loading and the frame are about twice as slow here.
 #   WINEPREFIX     a Proton/Wine prefix [$HOME/Games/victory-prefix]
 #   SETTINGS=0     skip settings.sh
+#   VICTORY_CONSOLE  the console the title is told it runs on: series-x | series-s [series-x]
 #   GAMESCOPE_W/H  the size the game renders at [1600x900]
 #   GAMESCOPE_MODE windowed (a normal, movable window) | borderless | fullscreen [windowed]
 #   GAMESCOPE_OUT_W/H  the window or screen size [the render size]; e.g. 2560x1440 with fullscreen
@@ -74,4 +75,4 @@ cd "$VICTORY_DIR"
 echo "[run] Proton: $PROTON_DIR"
 echo "[run] gamescope $GAMESCOPE_MODE: ${gs[*]}"
 exec gamescope "${gs[@]}" -- \
-    "$WINE_BIN" ./victory.exe run "$TITLE_EXE" --execute --console series-x "$@"
+    "$WINE_BIN" ./victory.exe run "$TITLE_EXE" --execute --console "${VICTORY_CONSOLE:-series-x}" "$@"
