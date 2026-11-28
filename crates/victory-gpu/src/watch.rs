@@ -638,6 +638,68 @@ impl Asking {
     }
 }
 
+/// Several stretches of pages held in [`ASKING`] until dropped: taken all at
+/// once, when none of them is held by another (so no two wait for each
+/// other with a part in hand).
+struct AskingMany(Vec<(usize, usize)>);
+
+impl AskingMany {
+    fn hold(ranges: Vec<(usize, usize)>) -> AskingMany {
+        let busy = |held: &Vec<(usize, usize)>| ranges.iter().any(|&(first, last)| held.iter().any(|&(a, b)| a < last && first < b));
+        let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
+        if busy(&held) {
+            held = waited(0, || {
+                let mut held = held;
+                while busy(&held) {
+                    held = ASKING.1.wait(held).unwrap_or_else(|e| e.into_inner());
+                }
+                held
+            });
+        }
+        held.extend(ranges.iter().copied());
+        drop(held);
+        AskingMany(ranges)
+    }
+}
+
+impl Drop for AskingMany {
+    fn drop(&mut self) {
+        let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
+        for range in &self.0 {
+            if let Some(i) = held.iter().position(|r| r == range) {
+                held.swap_remove(i);
+            }
+        }
+        drop(held);
+        ASKING.1.notify_all();
+    }
+}
+
+/// What a submission's one asking holds ([`ask_once`]): the stretches its
+/// ranges lie in, those closer than an asking joins them ([`AHEAD_GAP`]) as
+/// one (an asking of several ranges takes the pages between them too).
+/// `VICTORY_ASK_HOLD_ALL=1`: everything, as before. Holding everything made
+/// the submitting thread wait for every other thread's asking, and them for
+/// it: 11 ms a frame of its time once the heaps' rounds ran beside it
+/// (2026-11-28).
+fn held_for(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ALL.get_or_init(|| std::env::var("VICTORY_ASK_HOLD_ALL").is_ok_and(|v| v.trim() == "1")) {
+        return vec![(0, usize::MAX)];
+    }
+    let mut pieces: Vec<(usize, usize)> =
+        ranges.iter().filter(|r| r.0 < r.1).map(|&(start, end)| (start / PAGE, end.div_ceil(PAGE))).collect();
+    pieces.sort_unstable();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for (first, last) in pieces {
+        match runs.last_mut() {
+            Some(run) if first <= run.1 + AHEAD_GAP => run.1 = run.1.max(last),
+            _ => runs.push((first, last)),
+        }
+    }
+    runs
+}
+
 impl Drop for Asking {
     fn drop(&mut self) {
         let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -1391,7 +1453,7 @@ pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
     // Both parts under one hold of everything: a second hold waited for the
     // other threads' askings again (0.5 ms a time, run fills-ab3), and no
     // other asking comes between the two parts.
-    let _all = Asking::hold_all();
+    let _all = AskingMany::hold(held_for(ranges));
     ask_ahead_held(ranges, true);
     spent.next("asking: the rest");
     ask_rest(ranges, true);
