@@ -1,5 +1,5 @@
-  # The lighter setup: Series S profile, 1920x1080 out (the title's own upscaler, no FSR to 4K),
-  # scaled to the screen by gamescope; the guards' lock shared (port 6); the title's stores and
+  # Series X profile, 3840x2160 out, rendered at 2560x1440 by the title's own upscaler (no FSR);
+  # the guards' lock shared (port 6); the title's stores and
   # copies into guarded memory put beside the guards; two refresh helpers (8 cores); the heaps'
   # rounds asked for at the title's submit. Measured with a release build (build-xwin.sh --release).
   # If clothes look plastic or skin waxy, take out VICTORY_PORT_GUARD or VICTORY_ROUND_AT_SUBMIT.
@@ -8,9 +8,7 @@
   TITLE_EXE="${TITLE_EXE:?set TITLE_EXE to the title executable of your copy, here or in run-local.env}" \
   WINEPREFIX="${WINEPREFIX:-$HOME/Games/victory-prefix}" \
   PROTON_DIR="${PROTON_DIR:-$HOME/.steam/steam/steamapps/common/Proton - Experimental}" \
-  VICTORY_CONSOLE=series-s \
-  VICTORY_OUTPUT=1920x1080 \
-  GAMESCOPE_W=1920 GAMESCOPE_H=1080 \
+  GAMESCOPE_W=3840 GAMESCOPE_H=2160 \
   GAMESCOPE_OUT_W=3840 GAMESCOPE_OUT_H=2160 \
   GAMESCOPE_MODE=fullscreen \
   VICTORY_PORT_GUARD=1 \
