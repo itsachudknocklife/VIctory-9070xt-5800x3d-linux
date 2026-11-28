@@ -7461,3 +7461,23 @@ pub(crate) fn note_listed(recording: u64, words: [u32; 3], listed: Listed) {
 pub(crate) fn list_views() -> bool {
     crate::toggled!("VICTORY_LIST_VIEWS")
 }
+
+std::thread_local! {
+    /// Counts of this thread not added to their counters yet ([`bump`]).
+    static BUMPS: std::cell::Cell<[u32; 4]> = const { std::cell::Cell::new([0; 4]) };
+}
+
+/// One more for `counter` (the `which`th of [`BUMPS`]), added in batches of
+/// 64: `note_buffer` counted each slot made, from every thread that makes
+/// slots, on the same few lines (ReTerryDavis/ReVIctory 93e16e07).
+fn bump(counter: &std::sync::atomic::AtomicU64, which: usize) {
+    BUMPS.with(|b| {
+        let mut all = b.get();
+        all[which] += 1;
+        if all[which] >= 64 {
+            counter.fetch_add(u64::from(all[which]), std::sync::atomic::Ordering::Relaxed);
+            all[which] = 0;
+        }
+        b.set(all);
+    });
+}

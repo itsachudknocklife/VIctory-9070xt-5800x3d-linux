@@ -584,6 +584,36 @@ fn sweep() {
     }
 }
 
+/// Runs `job` on a thread of its own, in order (`VICTORY_LATER`, on; `0`: at
+/// once on the calling thread; ReTerryDavis/ReVIctory).
+pub(crate) fn later(job: impl FnOnce() + Send + 'static) {
+    type Job = Box<dyn FnOnce() + Send>;
+    static QUEUE: OnceLock<Option<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
+    if !crate::toggled!("VICTORY_LATER") {
+        return job();
+    }
+    let sender = QUEUE.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("victory-later".into())
+            .spawn(move || {
+                while let Ok(job) = receive.recv() {
+                    job();
+                }
+            })
+            .ok()
+            .map(|_| send)
+    });
+    match sender {
+        Some(sender) => {
+            if let Err(e) = sender.send(Box::new(job)) {
+                (e.0)();
+            }
+        }
+        None => job(),
+    }
+}
+
 /// The number of the newest submission begun, and of the newest of which all
 /// before it have finished too.
 pub(crate) fn submissions() -> (u64, u64) {
