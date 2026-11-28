@@ -3796,7 +3796,8 @@ impl State {
         // the view made each time). Most entries of most draws (105,925 of
         // 185,417 a frame, play-1127-1026), each a view looked up and copied
         // for nothing (4 % of the translating threads' time).
-        if memo_on()
+        if !(kept && u.kind == ResourceType::Cbv)
+            && memo_on()
             && crate::toggled!("VICTORY_ENTRY_QUICK")
             && host.made_from(index, words)
             && let Some(texture) = self.entry_done(list, u.kind, handle, words)
