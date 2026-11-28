@@ -59,6 +59,8 @@ Port 1 (`VICTORY_PORT_CONSTANTS=1`) needs the patched Wine and vkd3d-proton; wit
 | `VICTORY_FSR_4K=quality\|balanced\|performance` with `FSR4_UPGRADE=1` | PC FSR 4.1.2 (`run.sh`; default `performance`: 1080p inside, 4K out). Without `FSR4_UPGRADE=1` Proton offers only FSR 3.1.5. |
 | `VICTORY_FIDELITYFX_FRAMEGEN=1` | FSR frame generation (from Slaktarn700/SlaktarnVI). Roughly doubles the shown frames; flickers while moving at today's base frame rate, so not recommended yet. The game's UI and the stats panel are kept out of the interpolation (`VICTORY_FG_UI_LAYER=0`: not). |
 | `VICTORY_AMBIENT=0.75`, `VICTORY_AMBIENT_AIR=1.5`, `VICTORY_AMBIENT_REFLECT=1.0` | Light without ray tracing (the settings of crossducking/RAZDA4A-XEN). Don't add a `,floor:` to `VICTORY_AMBIENT`: night skies go black. |
+| `VICTORY_TABLED_LEVELS=0` | The old rule that left some textures' larger levels unfilled: coloured noise on faces, arms and tattoos (MTrv0/VIctory-AMD-UM). Leave unset. |
+| `VICTORY_ROOT_REACH_KB=0` | The old rule that read zeros past a 4 MiB line: vehicles with black paint or missing panels (MTrv0/VIctory-AMD-UM). Leave unset. |
 | `VICTORY_STALE_TEXTURES=start` | The old rule that left some flags, walls and clothes black (MTrv0/VIctory-AMD-UM). Leave unset. |
 | `GAMESCOPE_MODE=windowed\|borderless\|fullscreen`, `GAMESCOPE_OUT_W/H` | Window mode and size (`run.sh`). Super+F toggles fullscreen. |
 
@@ -68,6 +70,8 @@ Leave these off: `VICTORY_SUBMIT_FRAMES=2` (waxy faces, no gain), `VICTORY_PORT_
 ## Known problems
 
 - With frame generation, while moving, the screen's edges and fast near objects flicker: the base frame rate (~17 fps) is far below the ~60 fps frame generation is made for, so the generated frames guess wrong where things move far. Still images are clean. Map markers, being part of the UI layer, move at the base rate.
+- Clothes and skin of some characters can flicker black.
+- The frame recorder (`VICTORY_RECORD`) crashes with port 1 on: capture with `VICTORY_PORT_CONSTANTS=0`.
 - ~330 draws a frame are dropped (the ray-tracing builder is off), so indoor light is an approximation.
 - Loading the world takes over 40 s; memory grows with play time.
 - The CPU sets the frame: one submitting thread, much of it Wine's cost of noticing the title's memory writes.
