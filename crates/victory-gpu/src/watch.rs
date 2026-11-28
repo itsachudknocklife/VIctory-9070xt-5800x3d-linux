@@ -735,6 +735,21 @@ pub(crate) fn section_watch() -> bool {
     })
 }
 
+/// How the host kernel is asked directly which 4 KiB pages of
+/// `[start, start + len)` were written since last asked (their addresses,
+/// added in order, and protected again); false if it refuses, which it does
+/// for anything but write-watched memory.
+pub type HostScan = fn(usize, usize, &mut Vec<usize>) -> bool;
+
+static HOST_SCAN: std::sync::OnceLock<HostScan> = std::sync::OnceLock::new();
+
+/// Under Wine the runtime can ask the host kernel itself what
+/// `GetWriteWatch` asks it under Wine's one lock of the address space
+/// (`victory-hle`'s `wine_map`): [`kernel_written_one`] asks so first.
+pub fn title_host_scan(ask: HostScan) {
+    let _ = HOST_SCAN.set(ask);
+}
+
 /// Maps a section of one 64 KiB page twice and asks the write watch of both
 /// views: on only if it answers for a view, sees a write through it, and
 /// (as the kernel's bits are per address) not through the other.
@@ -981,6 +996,45 @@ fn written_since_asked(page: usize) -> bool {
 fn kernel_written_one(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
     use windows_sys::Win32::System::Memory::GetWriteWatch;
     const WRITE_WATCH_FLAG_RESET: u32 = 1;
+    // The host kernel itself, where it answers ([`title_host_scan`]).
+    if let Some(ask) = HOST_SCAN.get()
+        && !no_reset()
+    {
+        #[cfg(feature = "diagnostics")]
+        let started = std::time::Instant::now();
+        let answered = FOUND.with(|found| {
+            let mut found = found.borrow_mut();
+            found.clear();
+            if !ask(first * PAGE, (last - first) * PAGE, &mut found) {
+                return None;
+            }
+            let mut pages: Vec<(usize, u16)> = Vec::new();
+            for &at in found.iter() {
+                let (page, part) = (at / PAGE, 1u16 << (at % PAGE / KERNEL_PAGE));
+                match pages.last_mut() {
+                    Some((last, parts)) if *last == page => *parts |= part,
+                    _ => pages.push((page, part)),
+                }
+            }
+            #[cfg(feature = "diagnostics")]
+            tally(12, found.len() as u64);
+            Some(pages)
+        });
+        if answered.is_some() {
+            #[cfg(feature = "diagnostics")]
+            {
+                tally(10, 0);
+                tally(11, started.elapsed().as_nanos() as u64);
+                use crate::copystat::{C, add};
+                add(C::Watches, 1);
+                add(C::WatchUs, started.elapsed().as_micros() as u64);
+                slow(started.elapsed().as_micros() as u64);
+                tally(0, 1);
+                tally(1, ((last - first) * (PAGE >> 10)) as u64);
+            }
+            return answered;
+        }
+    }
     FOUND.with(|found| {
         let mut found = found.borrow_mut();
         let mut count = (last - first) * PAGE / KERNEL_PAGE;

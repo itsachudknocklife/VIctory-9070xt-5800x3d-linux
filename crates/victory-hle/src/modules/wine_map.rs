@@ -46,6 +46,8 @@ use windows_sys::Win32::System::Memory::{
 type Mmap = unsafe extern "sysv64" fn(*mut c_void, usize, i32, i32, i32, i64) -> *mut c_void;
 type Close = unsafe extern "sysv64" fn(i32) -> i32;
 type HandleToFd = unsafe extern "C" fn(HANDLE, u32, *mut i32, *mut u32) -> i32;
+/// The C library's `syscall`: the number, then the call's arguments.
+type Syscall = unsafe extern "sysv64" fn(i64, i64, i64, i64, i64, i64, i64) -> i64;
 
 const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
@@ -59,6 +61,9 @@ struct Direct {
     mmap: Mmap,
     close: Close,
     handle_to_fd: HandleToFd,
+    /// For asking the host kernel about written pages ([`scan_start`]); a C
+    /// library without it shows pages all the same.
+    syscall: Option<Syscall>,
 }
 
 /// What is needed, if all of it is there and a page shown this way reads and
@@ -77,6 +82,7 @@ static DIRECT: LazyLock<Option<Direct>> = LazyLock::new(|| {
             tracing::info!(
                 "title pages are shown with the host's mmap, beside Wine's server (VICTORY_WINE_MAP=0: as views)"
             );
+            scan_start(&direct);
             Some(direct)
         }
         Err(why) => {
@@ -309,10 +315,13 @@ fn find() -> Result<Direct, &'static str> {
     let (mmap, close) = at(values[0])
         .zip(at(values[1]))
         .ok_or("the C library's functions are not where its file says")?;
-    // SAFETY: the addresses of the C library's `mmap` and `close`, in its executable mappings,
-    // called as the host's calling convention has them; and ntdll's export, of this signature.
+    let syscall = symbols(&file, &["syscall"]).and_then(|v| at(v[0]));
+    // SAFETY: the addresses of the C library's `mmap`, `close` and `syscall`, in its executable
+    // mappings, called as the host's calling convention has them; and ntdll's export, of this
+    // signature.
     unsafe {
         Ok(Direct {
+            syscall: syscall.map(|at| std::mem::transmute::<usize, Syscall>(at)),
             mmap: std::mem::transmute::<usize, Mmap>(mmap),
             close: std::mem::transmute::<usize, Close>(close),
             handle_to_fd: std::mem::transmute::<unsafe extern "system" fn() -> isize, HandleToFd>(
@@ -426,6 +435,185 @@ impl Direct {
         }
         true
     }
+}
+
+/// The host kernel asked directly which pages of write-watched memory were
+/// written (`VICTORY_HOST_SCAN=0`: through Wine's `GetWriteWatch`, as before).
+///
+/// Wine keeps the write watch of `MEM_WRITE_WATCH` memory with the kernel's
+/// own write protection (userfaultfd, resolved by the kernel) and answers
+/// `GetWriteWatch` with one `PAGEMAP_SCAN` of `/proc/self/pagemap`, under its
+/// one lock of the address space, which every fault, protection change and
+/// query of the process waits for: 8 % of the submitting thread's samples
+/// were in that call (2026-11-28; after dankxylese/leotux c3089c87 and
+/// zocram4cc/victory-linux-perf, who measured its 99th percentile at
+/// 124-175 us under load against 4-6 us for the scan alone). The same scan
+/// is made here without the lock. It answers only where every mapping of the
+/// range is write-watched by Wine (`PM_SCAN_CHECK_WPASYNC`: the kernel refuses
+/// anything else, and Wine is then asked as before).
+struct Scan {
+    syscall: Syscall,
+    /// `/proc/self/pagemap`.
+    pagemap: i32,
+}
+
+static SCAN: std::sync::OnceLock<Scan> = std::sync::OnceLock::new();
+
+const SYS_IOCTL: i64 = 16;
+const SYS_OPENAT: i64 = 257;
+const PAGEMAP_SCAN: i64 = 0xc060_6610;
+const PAGE_IS_WPALLOWED: u64 = 1;
+const PAGE_IS_WRITTEN: u64 = 2;
+/// Protect what is told again; refuse mappings not write-protected so.
+const PM_SCAN_WP_MATCHING: u64 = 1;
+const PM_SCAN_CHECK_WPASYNC: u64 = 2;
+
+impl Scan {
+    /// One `PAGEMAP_SCAN` of `[at, end)`.
+    fn ioctl(&self, flags: u64, at: u64, end: u64, regions: &mut [[u64; 3]], inverted: u64, mask: u64) -> (i64, u64) {
+        // (struct pm_scan_arg: size, flags, start, end, walk_end, vec, vec_len, max_pages,
+        // category_inverted, category_mask, category_anyof_mask, return_mask.)
+        let mut arg: [u64; 12] =
+            [96, flags, at, end, 0, regions.as_mut_ptr() as u64, regions.len() as u64, 0, inverted, mask, 0, PAGE_IS_WRITTEN];
+        // SAFETY: the ioctl reads the structure and writes it and at most the regions given.
+        let n = unsafe { (self.syscall)(SYS_IOCTL, self.pagemap.into(), PAGEMAP_SCAN, arg.as_mut_ptr() as i64, 0, 0, 0) };
+        (n, arg[4])
+    }
+
+    /// The 4 KiB pages of `[start, start + len)` written since they were
+    /// last asked about, added to `pages` in order and protected again.
+    /// False, with nothing taken, if not all of it is write-watched memory.
+    ///
+    /// Two walks: the kernel refuses a range at its first mapping that is
+    /// not write-watched, after it has taken the written pages of those
+    /// before it, which would be lost. So the first walk takes nothing and
+    /// matches nothing (pages allowed and not allowed at once), and only
+    /// says whether every mapping is watched; the second takes.
+    fn written(&self, start: usize, len: usize, pages: &mut Vec<usize>) -> bool {
+        const REGIONS: usize = 512;
+        let mut regions = [[0u64; 3]; REGIONS];
+        let (mut at, end) = (start as u64, (start + len) as u64);
+        if self.ioctl(PM_SCAN_CHECK_WPASYNC, at, end, &mut regions[..1], PAGE_IS_WPALLOWED, PAGE_IS_WPALLOWED).0 != 0 {
+            return false;
+        }
+        while at < end {
+            // (A mapping changed between the walks is refused here; what
+            // was told before it in this call stays told.)
+            let (n, walked) =
+                self.ioctl(PM_SCAN_WP_MATCHING | PM_SCAN_CHECK_WPASYNC, at, end, &mut regions, 0, PAGE_IS_WPALLOWED | PAGE_IS_WRITTEN);
+            if n < 0 {
+                return at != start as u64;
+            }
+            for region in &regions[..(n as usize).min(REGIONS)] {
+                pages.extend((region[0]..region[1]).step_by(4096).map(|page| page as usize));
+            }
+            if walked <= at || (n as usize) < REGIONS {
+                break;
+            }
+            at = walked;
+        }
+        true
+    }
+}
+
+/// Opens the host's page map and tells the GPU side how to ask, if the
+/// kernel answers for write-watched memory of Wine's as it should.
+fn scan_start(direct: &Direct) {
+    // Read here: `VICTORY_HOST_SCAN=0` asks through Wine.
+    if std::env::var_os("VICTORY_HOST_SCAN").is_some_and(|v| v == "0") {
+        return;
+    }
+    let Some(syscall) = direct.syscall else {
+        return;
+    };
+    // SAFETY: a call of the host kernel with arguments of our own; the descriptor is kept.
+    // (AT_FDCWD, O_RDONLY | O_CLOEXEC.)
+    let pagemap = unsafe { syscall(SYS_OPENAT, -100, c"/proc/self/pagemap".as_ptr() as i64, 0x80000, 0, 0, 0) };
+    if pagemap < 0 {
+        return;
+    }
+    let scan = Scan { syscall, pagemap: pagemap as i32 };
+    match scan_probe(&scan) {
+        Ok(()) => {
+            if SCAN.set(scan).is_ok() {
+                victory_gpu::title_host_scan(scan_written);
+                tracing::info!(
+                    "written pages of write-watched memory are asked of the host kernel directly \
+                     (PAGEMAP_SCAN beside Wine's lock; VICTORY_HOST_SCAN=0: through GetWriteWatch)"
+                );
+            }
+        }
+        Err(why) => {
+            // SAFETY: ours, from above.
+            unsafe { (direct.close)(scan.pagemap) };
+            tracing::info!(why, "written pages are asked through Wine's GetWriteWatch: the host kernel's scan does not answer as it does");
+        }
+    }
+}
+
+/// Write-watched memory of our own asked both ways: the scan tells what
+/// `GetWriteWatch` would, takes what it tells, and refuses memory that is
+/// not write-watched.
+fn scan_probe(scan: &Scan) -> Result<(), &'static str> {
+    use windows_sys::Win32::System::Memory::GetWriteWatch;
+    const MEM_WRITE_WATCH: u32 = 0x20_0000;
+    const LEN: usize = 16 * 4096;
+    // SAFETY: two allocations of our own, freed before returning; the answer buffer holds 16.
+    unsafe {
+        let watched = VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE) as *mut u8;
+        let plain = VirtualAlloc(std::ptr::null(), LEN, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) as *mut u8;
+        let result = (|| {
+            if watched.is_null() || plain.is_null() {
+                return Err("the scan probe's memory was not made");
+            }
+            let wine = |reset: u32| {
+                let mut found = [0usize; 16];
+                let (mut count, mut granularity) = (found.len(), 0u32);
+                (GetWriteWatch(reset, watched.cast(), LEN, found.as_mut_ptr().cast(), &mut count, &mut granularity) == 0)
+                    .then(|| found[..count].to_vec())
+            };
+            let asked = |at: *mut u8| {
+                let mut pages = Vec::new();
+                scan.written(at as usize, LEN, &mut pages).then_some(pages)
+            };
+            // Whatever it holds now is taken by Wine's own asking.
+            if wine(1).is_none() {
+                return Err("Wine keeps no write watch");
+            }
+            watched.add(3 * 4096).write_volatile(1);
+            watched.add(9 * 4096).write_volatile(1);
+            let both = vec![watched as usize + 3 * 4096, watched as usize + 9 * 4096];
+            if wine(0) != Some(both.clone()) {
+                return Err("Wine's write watch did not tell two writes");
+            }
+            if asked(watched) != Some(both) {
+                return Err("the scan did not tell what Wine's write watch tells");
+            }
+            if wine(0) != Some(Vec::new()) || asked(watched) != Some(Vec::new()) {
+                return Err("the scan did not take what it told");
+            }
+            watched.add(5 * 4096).write_volatile(1);
+            if wine(1) != Some(vec![watched as usize + 5 * 4096]) {
+                return Err("a write after the scan was not told by Wine's write watch");
+            }
+            plain.write_volatile(1);
+            if asked(plain).is_some() {
+                return Err("the scan answered for memory that is not write-watched");
+            }
+            Ok(())
+        })();
+        for at in [watched, plain] {
+            if !at.is_null() {
+                VirtualFree(at.cast(), 0, MEM_RELEASE);
+            }
+        }
+        result
+    }
+}
+
+/// What the GPU side asks with (`victory_gpu::title_host_scan`).
+fn scan_written(start: usize, len: usize, pages: &mut Vec<usize>) -> bool {
+    SCAN.get().is_some_and(|scan| scan.written(start, len, pages))
 }
 
 /// Makes `[base, base + len)`, a stretch of a reservation of [`Spaces`] that
