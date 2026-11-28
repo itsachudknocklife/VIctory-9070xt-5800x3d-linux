@@ -17,9 +17,9 @@
 # again at no measured cost (avatarmanz/VIctory-7900XTX#13, #138, #148).
 : "${VICTORY_FETCH_CHECK:=1}"
 
-# Ambient stand-in without ray tracing: 0.8 of the estimate. No floor: with ,floor:0.6 night scenes stayed lit,
-# the exposure came down and the night sky went black (run 90; rooms look right without it now).
-: "${VICTORY_AMBIENT:=0.8}"
+# Ambient stand-in without ray tracing, as crossducking/RAZDA4A-XEN sets it. No ,floor: on AMBIENT: night scenes
+# stayed lit, the exposure came down and the night sky went black.
+: "${VICTORY_AMBIENT:=0.75}" "${VICTORY_AMBIENT_AIR:=1.5}" "${VICTORY_AMBIENT_REFLECT:=1.0}"
 
 # Title buffers of 1 MiB and more keep their copy on the card (16 GB cards default to 4 MiB): 75 -> 67 ms
 # standing, ~130 -> ~29 MB compared a frame (idea from Belobug/VIctory-Belobug-AMD#444).
@@ -34,7 +34,12 @@
 # copy-back 27 -> 13 ms, 67 -> 59-61 ms standing.
 : "${VICTORY_WC_NO_BACK:=1}"
 
+# Renderer port 1 with its heap given to the card as a dma-buf, its clamps in one pass: ~58 -> ~51 ms standing.
+# Needs patches/wine and patches/vkd3d-proton (see patches/README.md); without them set VICTORY_PORT_CONSTANTS=0.
+: "${VICTORY_PORT_CONSTANTS:=1}" "${VICTORY_PORT_SECTION:=1}" "${VICTORY_PORT_CONSTANTS_ORDER_BATCH:=1}"
+
 # Left off on purpose (measured here; see docs/linux-wine.md):
 #   VICTORY_PORT_GUARD=1, VICTORY_PORT_JOURNAL=1        plastic-looking clothes, waxy skin
 #   VICTORY_SUBMIT_FRAMES=2                             no gain, waxy faces
-#   VICTORY_PORT_CONSTANTS/DESCRIPTORS/CBV=1 (#440)     more than twice as slow here, floors too dark
+#   VICTORY_PORT_DESCRIPTORS/CBV=1 (#440)               untested with the dma-buf port; the #440 set was slow
+#   VICTORY_FIDELITYFX_FRAMEGEN=1, VICTORY_BVH_BUILDER=1  flicker while moving at ~17 fps; ray tracing ~+38 ms

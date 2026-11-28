@@ -36,15 +36,14 @@ The diagnostics build is the one measured here (frame generation and the stats p
 
 `scripts/linux/run.sh` starts the title in gamescope with the settings of `scripts/linux/settings.sh`;
 `run-logged.sh <name>` does the same and keeps a log. Set `TITLE_EXE`, `WINEPREFIX` and `PROTON_DIR`
-first (see the scripts' headers). The fastest setup so far:
+first (see the scripts' headers). `settings.sh` holds the fastest setup so far as defaults:
 
 ```bash
-export VICTORY_PORT_CONSTANTS=1 VICTORY_PORT_SECTION=1 VICTORY_PORT_CONSTANTS_ORDER_BATCH=1
-export VICTORY_AMBIENT=0.75 VICTORY_AMBIENT_AIR=1.5 VICTORY_AMBIENT_REFLECT=1.0
 scripts/linux/run-logged.sh play
 ```
 
-The first line needs the patched Wine and vkd3d-proton; without them leave it out (a few ms slower).
+Port 1 (`VICTORY_PORT_CONSTANTS=1`) needs the patched Wine and vkd3d-proton; without them start with
+`VICTORY_PORT_CONSTANTS=0` (a few ms slower). Any setting set before the command wins.
 
 ## Settings that matter
 
