@@ -541,9 +541,8 @@ pub(crate) fn references(object: &impl Interface) -> u32 {
 /// slot), as the list threads already record beside it.
 /// After RAZDA4A XEN (crossducking/RAZDA4A-XEN d16ca9a7d).
 fn sweep_async() -> bool {
-    static BIT: std::sync::LazyLock<Option<u32>> = std::sync::LazyLock::new(|| crate::ab::bit("VICTORY_SWEEP_ASYNC"));
     static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("VICTORY_SWEEP_ASYNC").is_some_and(|v| v == "1"));
-    BIT.map_or(*ON, crate::ab::on)
+    *ON
 }
 
 /// Has the `victory-sweep` thread run [`sweep`] once, without waiting for it.
