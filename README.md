@@ -1,11 +1,14 @@
-# VIctory on RDNA 4 under Linux
+# VIctory for the RX 9070 XT and Ryzen 7 5800X3D under Linux
 
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer that runs an Xbox
-Series title on a PC from files the user supplies. This fork runs it **on Linux under Wine/Proton, on
-an AMD RDNA 4 card**. It is "playable", check the frame time table for more information.
+Series title on a PC from files the user supplies. This fork runs it **on Linux under Wine/Proton** and
+is **tuned for one machine: an AMD Radeon RX 9070 XT with a Ryzen 7 5800X3D** (8 cores). Thread
+counts, launch settings and the work taken from other forks were chosen and measured on that pair;
+on other hardware it should run, but the numbers and the defaults are not for it. It is "playable",
+check the frame time table for more information.
 
-**Upstream is [Marvisak/VIctory](https://github.com/Marvisak/VIctory)**: fixes are taken from there,
-and changes meant for everyone go there as pull requests. The tree started from
+**Upstream is [Marvisak/VIctory](https://github.com/Marvisak/VIctory)**. This tree continues
+[anoyarou/VIctory-RDNA4-linux](https://github.com/anoyarou/VIctory-RDNA4-linux), which started from
 Belobug/VIctory-Belobug-AMD with avatarmanz/VIctory-7900XTX's fixes.
 
 **This repository contains no game files, code or assets.** You need your own copy of the game. It is
@@ -24,7 +27,7 @@ Tested on one machine:
 | Driver | Mesa 26.2.2 RADV |
 | Wine | Proton Experimental `experimental-11.0-20261112` with the view-tree wineserver and [`patches/wine`](patches/README.md), in gamescope |
 | Direct3D 12 | vkd3d-proton's `d3d12core.dll` with dxil-spirv `b540c8a2` and [`patches/vkd3d-proton`](patches/README.md) |
-| Upscaler | PC FSR 4.1.2: 1920x1080 inside, 3840x2160 out |
+| Picture | Series X profile, 3840x2160 out, rendered at 2560x1440 by the title's own upscaler (`run-fast.sh`) |
 
 The two rows of ~9,300 draws were measured on this machine; the other rows are from the
 machine used before (Ryzen 9 5950X, 16 cores) and are due to be measured again here. On 8 cores the
@@ -33,7 +36,7 @@ CPU sets the frame: the layer's own threads and the title's fill every core.
 | Scene | Frame time |
 |---|---|
 | The same scene (~9,300 draws) before the ports of 2026-11-28 | 68-72 ms (14 fps) |
-| The same scene with `run-fast.sh` (Series S, 1920x1080 out, release build) | 55-58 ms (17-18 fps) |
+| The same scene after them: release build, the settings of `run-fast.sh`, Series S profile at 1920x1080 out | 55-58 ms (17-18 fps) |
 | Standing in the house (~7,100 draws) | 52-54 ms (19 fps) |
 | Walking in the house, camera turning (3,000-8,500 draws) | 48-66 ms (15-21 fps) |
 | Driving (~4,600-6,800 draws) | 63-79 ms (13-16 fps) |
@@ -52,10 +55,18 @@ an approximation; loading the world takes over 40 s, and memory grows with play 
 Built on Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin); no Windows machine needed.
 
 ```bash
-git clone https://github.com/anoyarou/VIctory-RDNA4-linux
-cd VIctory-RDNA4-linux
+git clone https://github.com/itsachudknocklife/VIctory-9070xt-5800x3d-linux
+cd VIctory-9070xt-5800x3d-linux
 cp victory.example.toml victory.toml      # then set your paths, outside this folder
 scripts/linux/build-xwin.sh --diag
+```
+
+The setup measured here is a release build started with `run-fast.sh`:
+
+```bash
+scripts/linux/build-xwin.sh --release --deploy-dir ~/Games/victory
+printf 'TITLE_EXE=/path/to/your/title.exe\nWINEPREFIX=/path/to/prefix\nPROTON_DIR=/path/to/proton\n' > run-local.env
+bash run-fast.sh
 ```
 
 What you need (Proton, the patches, the DLLs), the launch command and the settings that matter:
@@ -87,6 +98,20 @@ from elsewhere name the commit and its author.
   the lighting settings.
 - **[maren-halv/VIctory-Fast](https://github.com/maren-halv/VIctory-Fast)**: watch-journal and heap-pass
   changes (`79a92c7`, `7da8eb5`).
+- **[ReTerryDavis/ReVIctory](https://github.com/ReTerryDavis/ReVIctory)** (zeex64): most of the list
+  threads' speed-ups of 2026-11-28 (views kept per thread, per-draw memo, lists that hold what their
+  tables show, lock-free slot keeps, buffer lookups remembered, tables that keep the title's slots, the
+  mirror cache) and the loader's constant ring.
+- **[privacydied/VIPRY](https://github.com/privacydied/VIPRY)**, **[NullRoz007/NiV1ctory](https://github.com/NullRoz007/NiV1ctory)**,
+  **[DarxKey/quadra](https://github.com/DarxKey/quadra)**, **[ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy)**:
+  shared locks for placed textures and single views, targets not asked their state at every draw, a
+  scratch chunk's address asked once.
+- **[kroeeee-eeee](https://github.com/kroeeee-eeee/VIctory-Linux-Proton-Wine-7900XT-XTX)**: the clock
+  from the TSC under Proton and mimalloc; **[zocram4cc/victory-linux-perf](https://github.com/zocram4cc/victory-linux-perf)**:
+  refresh helper count, the sweep aside, faster hashing of byte keys, the Linux launch settings;
+  **[dankxylese/leotux](https://github.com/dankxylese/leotux)**: the idea of asking the kernel's page map
+  directly; **[insenzaboor/victory-rtx3060](https://github.com/insenzaboor/victory-rtx3060)** (after
+  ToLIManl/VIctory-Hydra): the LOD and cull switches.
 - **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**, **[DexNom/VIctory](https://github.com/DexNom/VIctory)**,
   **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**,
   **[myokex/victory-amd](https://github.com/myokex/victory-amd)** (with Spexivus, joroyt, tightfall and

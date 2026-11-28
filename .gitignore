@@ -76,3 +76,6 @@
 *.swp
 Thumbs.db
 .DS_Store
+
+# Local launch paths for run-fast.sh
+/run-local.env
