@@ -402,9 +402,7 @@ pub(crate) fn line(frames: f64) {
         s[2],
         CHUNKS.swap(0, Relaxed) as f64 / frames,
         s[3],
-        s[3],
         HURRIED.swap(0, Relaxed) as f64 / frames,
-        crate::draw::memo_line(frames)
         crate::draw::memo_line(frames)
     );
 }
