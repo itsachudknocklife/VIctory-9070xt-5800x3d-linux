@@ -315,6 +315,59 @@ pub(crate) fn builder_quarantined(this: This) -> bool {
     is_builder(this) && *ON.get_or_init(|| std::env::var_os("VICTORY_BVH_QUARANTINE").is_some_and(|v| v == "1"))
 }
 
+/// Whether a compute container is one of the title's `bvh_skinning`
+/// programs, which pose every animated mesh (and its motion) once more only
+/// for the ray-tracing structures. The container holds its entry point's
+/// name: all 30 named `CSComputeSkinning*` are `bvh_skinning`'s; the
+/// picture's own skinning is `CS_PedStandardSkinning*`,
+/// `CS_PosOnlyLodSkinning*` and the cloth's `computeclothSkinning`. From
+/// utsavbalhara/lucia ef145c26, after edsuuu/VI-BR-PORT ab4571df.
+#[cfg(windows)]
+fn skins_for_rays(bytes: &[u8]) -> bool {
+    const NAME: &[u8] = b"CSComputeSkinning";
+    bytes.windows(NAME.len()).any(|w| w == NAME)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn ray_skinning_programs_are_known_by_name() {
+    assert!(skins_for_rays(b"..\0CSComputeSkinningRigidVelocity_1c34db0a_Wrapped\0.."));
+    assert!(!skins_for_rays(b"..\0CS_PedStandardSkinning_3_00aa11bb_Wrapped\0.."));
+    assert!(!skins_for_rays(b"..\0CS_PosOnlyLodSkinning_1_00aa11bb_Wrapped\0.."));
+    assert!(!skins_for_rays(b"computeclothSkinning"));
+}
+
+/// Dispatches left out by [`skips_rt_skin`] since the last look.
+#[cfg(windows)]
+pub(crate) static RT_SKIN_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether a dispatch of `this` is left out because it only feeds the
+/// ray-tracing structures, which nothing builds while the structure builder
+/// is off (`VICTORY_BVH_BUILDER`, off by default): `VICTORY_RT_SKIN_SKIP`
+/// (on; `0`: they run, as before). These are the skinning passes
+/// `crate::host::card_steps` names, whose writes through the constants
+/// heap's view other steps of a submission wait for.
+#[cfg(windows)]
+pub(crate) fn skips_rt_skin(this: This) -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    let skips = !this.is_null()
+        && pipeline(this).rt_skin
+        && *ON.get_or_init(|| {
+            let on = std::env::var_os("VICTORY_RT_SKIN_SKIP").is_none_or(|v| v != "0")
+                && std::env::var_os("VICTORY_BVH_BUILDER").is_none_or(|v| v != "1");
+            if on {
+                tracing::info!(
+                    "the skinning passes only the ray-tracing structures read are left out (VICTORY_RT_SKIN_SKIP=0: they run; the structure builder is off)"
+                );
+            }
+            on
+        });
+    if skips {
+        RT_SKIN_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    skips
+}
+
 /// Whether the title's pipeline `this` is one of the structure builder's.
 #[cfg(windows)]
 pub(crate) fn is_builder(this: This) -> bool {
@@ -429,6 +482,10 @@ struct Pipeline {
     /// One of the ray-tracing structure builder's ([`Builder`]).
     #[cfg(windows)]
     builder: bool,
+    /// One of the title's skinning passes for the ray-tracing structures
+    /// ([`skins_for_rays`]).
+    #[cfg(windows)]
+    rt_skin: bool,
 }
 const _: () = assert!(offset_of!(Pipeline, packet) == 0x10);
 
@@ -596,6 +653,8 @@ fn hand_out(
         host,
         #[cfg(windows)]
         builder,
+        #[cfg(windows)]
+        rt_skin: shaders.iter().any(|s| s.stage == "compute" && skins_for_rays(&s.container)),
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
     });
