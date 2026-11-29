@@ -30,7 +30,8 @@ Tested on one machine:
 | Picture | Series X profile, 3840x2160 out, rendered at 2560x1440 by the title's own upscaler (`run-fast.sh`) |
 
 The Series X row and the two rows of ~9,300 draws were measured on this machine (the Series X one later, at a
-spot with fewer draws: about 6 ms for every 1,000 draws in all three after the ports); the other rows are from the
+spot with fewer draws: both rows after the ports come to about 6 ms for every 1,000 draws, the row before them
+to about 7.5); the other rows are from the
 machine used before (Ryzen 9 5950X, 16 cores) and are due to be measured again here. On 8 cores the
 CPU sets the frame: the layer's own threads and the title's fill every core.
 
