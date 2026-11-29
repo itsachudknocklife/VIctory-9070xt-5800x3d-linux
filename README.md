@@ -29,13 +29,15 @@ Tested on one machine:
 | Direct3D 12 | vkd3d-proton's `d3d12core.dll` with dxil-spirv `b540c8a2` and [`patches/vkd3d-proton`](patches/README.md) |
 | Picture | Series X profile, 3840x2160 out, rendered at 2560x1440 by the title's own upscaler (`run-fast.sh`) |
 
-The two rows of ~9,300 draws were measured on this machine; the other rows are from the
+The Series X row and the two rows of ~9,300 draws were measured on this machine (the Series X one later, at a
+spot with fewer draws: about 6 ms for every 1,000 draws in all three after the ports); the other rows are from the
 machine used before (Ryzen 9 5950X, 16 cores) and are due to be measured again here. On 8 cores the
 CPU sets the frame: the layer's own threads and the title's fill every core.
 
 | Scene | Frame time |
 |---|---|
 | The same scene (~9,300 draws) before the ports of 2026-11-28 | 68-72 ms (14 fps) |
+| **Series X profile, 3840x2160 out rendered at 2560x1440, release build, `run-fast.sh`** (where the save loads now, ~7,500-8,200 draws) | **46-49 ms (20-22 fps)** |
 | The same scene after them: release build, the settings of `run-fast.sh`, Series S profile at 1920x1080 out | 55-58 ms (17-18 fps) |
 | Standing in the house (~7,100 draws) | 52-54 ms (19 fps) |
 | Walking in the house, camera turning (3,000-8,500 draws) | 48-66 ms (15-21 fps) |
