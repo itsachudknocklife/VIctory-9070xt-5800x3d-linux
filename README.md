@@ -76,6 +76,7 @@ What you need (Proton, the patches, the DLLs), the launch command and the settin
 **[docs/linux-wine.md](docs/linux-wine.md)**. Scripts: [scripts/linux/](scripts/linux/README.md).
 Optional PlayStation button prompts: [docs/playstation-prompts.md](docs/playstation-prompts.md).
 Finding a picture fault by capturing and replaying a frame: [docs/replay.md](docs/replay.md).
+What was taken from other forks, what it did here and what did not help: [docs/ports-2026-11-28.md](docs/ports-2026-11-28.md).
 
 ## Credits
 
