@@ -53,6 +53,31 @@ this frame rate it flickers while moving, so it is off for now.
 Known to be wrong: ~330 draws a frame are dropped (the ray-tracing builder is off), so indoor light is
 an approximation; loading the world takes over 40 s, and memory grows with play time.
 
+## Where the speed came from
+
+From 14 to 20-22 fps in a day (2026-11-28), mostly by taking what other forks had already built and
+measuring each piece here. The full record, with every commit, what it did on this machine and what did
+not help, is **[docs/ports-2026-11-28.md](docs/ports-2026-11-28.md)**. In short:
+
+| What | From | Effect here |
+|---|---|---|
+| The list threads: views kept per thread, per-draw memo, lists that hold what their tables show, lock-free slot keeps, buffer lookups remembered, entries found done ([`190778f6`](https://github.com/ReTerryDavis/ReVIctory/commit/190778f6), [`a2ab1544`](https://github.com/ReTerryDavis/ReVIctory/commit/a2ab1544), [`a93db22d`](https://github.com/ReTerryDavis/ReVIctory/commit/a93db22d), [`ab728919`](https://github.com/ReTerryDavis/ReVIctory/commit/ab728919), [`cd24a9c9`](https://github.com/ReTerryDavis/ReVIctory/commit/cd24a9c9), [`7814b301`](https://github.com/ReTerryDavis/ReVIctory/commit/7814b301) and others) | [ReTerryDavis/ReVIctory](https://github.com/ReTerryDavis/ReVIctory) | A list call 6.1 -> 4.7 us; with the settings below, 69 -> 64 ms |
+| The guards' lock shared, `VICTORY_PORT_GUARD=1` (already in the tree, off) | avatarmanz/VIctory-7900XTX, through the base | Waits for the lock 255 -> 11-21 ms a frame over all threads; alone 69 -> 63.6 ms |
+| Two global locks made shared ([`0590339f`](https://github.com/privacydied/VIPRY/commit/0590339f), [`a6073328`](https://github.com/NullRoz007/NiV1ctory/commit/a6073328)) | [privacydied/VIPRY](https://github.com/privacydied/VIPRY), [NullRoz007/NiV1ctory](https://github.com/NullRoz007/NiV1ctory) | In the first batch |
+| The clock from the TSC under Proton, mimalloc ([`aa21a366`](https://github.com/kroeeee-eeee/VIctory-Linux-Proton-Wine-7900XT-XTX/commit/aa21a366), [`ae880190`](https://github.com/kroeeee-eeee/VIctory-Linux-Proton-Wine-7900XT-XTX/commit/ae880190)); thin LTO and `x86-64-v3`, two refresh helpers, faster hashing ([`e352af4a`](https://github.com/zocram4cc/victory-linux-perf/commit/e352af4a), [`55b90a85`](https://github.com/zocram4cc/victory-linux-perf/commit/55b90a85), [`18749873`](https://github.com/zocram4cc/victory-linux-perf/commit/18749873)) | [kroeeee-eeee](https://github.com/kroeeee-eeee/VIctory-Linux-Proton-Wine-7900XT-XTX), [zocram4cc/victory-linux-perf](https://github.com/zocram4cc/victory-linux-perf) | 64 -> 61 ms |
+| The heaps' rounds at the title's submit (`VICTORY_ROUND_AT_SUBMIT=1`), no thread-times call on the submitting thread | this fork | 61 -> 59 ms |
+| A release build instead of the diagnostics one | | 59 -> 56 ms |
+| Written pages asked of the kernel directly, beside Wine's lock (`VICTORY_HOST_SCAN`) | this fork, after [dankxylese/leotux](https://github.com/dankxylese/leotux) [`c3089c87`](https://github.com/dankxylese/leotux/commit/c3089c87) | Asking 11 -> 6 ms a frame; frame flat |
+| Tables that keep the title's slots, with the mirror cache (`VICTORY_PORT_CBV=1`, off) ([`8f11e606`](https://github.com/ReTerryDavis/ReVIctory/commit/8f11e606), [`caebae24`](https://github.com/ReTerryDavis/ReVIctory/commit/caebae24)) | ReVIctory | Tables made afresh 17,000 -> 460 a frame; frame flat |
+| LOD and cull switches (`VICTORY_LOD_SCALE` and two more, off) ([`c573c523`](https://github.com/insenzaboor/victory-rtx3060/commit/c573c523)) | [insenzaboor/victory-rtx3060](https://github.com/insenzaboor/victory-rtx3060), after ToLIManl/VIctory-Hydra | Nothing in a close scene; others report 27-48 % fewer draws in open views |
+| Smaller ones: targets not asked their state per draw ([`94c30174`](https://github.com/DarxKey/quadra/commit/94c30174)), a scratch chunk's address asked once ([`956a1fc9`](https://github.com/ProjectLeonida/mandy/commit/956a1fc9)) | [DarxKey/quadra](https://github.com/DarxKey/quadra), [ProjectLeonida/mandy](https://github.com/ProjectLeonida/mandy) | Within noise |
+
+What it comes to: on 8 cores the frame is set by the CPU work of all threads together (the title's own
+~4.4 cores, the list threads' ~4, the rest ~3). The changes that cut work moved the frame; those that
+only removed a wait moved it to another thread. Tried and dropped: the kernel's write watch for every
+view (190 ms a frame; three other forks found the same), lists translated on the title's threads, other
+thread counts, the title's affinity masks lifted, the performance power profile, the Series S profile.
+
 ## How to run it on Linux
 
 Built on Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin); no Windows machine needed.
